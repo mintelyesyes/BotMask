@@ -48,12 +48,14 @@ var plugin = (function (bunny, definePlugin) {
     function SettingsComponent() {
         const React = bunny.metro.common.React;
         const RN = bunny.metro.common.ReactNative;
+        // Local state makes the text box redraw as you type.
+        const [text, setText] = React.useState(String(pluginStore.userIds || ""));
         return React.createElement(RN.View, { style: { padding: 16, gap: 10 } },
             React.createElement(RN.Text, { style: { color: "#b5bac1", fontSize: 14 } },
                 "Enter exact Discord user IDs, separated by commas or new lines. This only changes supported views on this device."),
             React.createElement(RN.TextInput, {
-                value: String(pluginStore.userIds || ""),
-                onChangeText: value => { pluginStore.userIds = value; },
+                value: text,
+                onChangeText: value => { setText(value); pluginStore.userIds = value; },
                 placeholder: "123456789012345678",
                 placeholderTextColor: "#80848e",
                 multiline: true,
