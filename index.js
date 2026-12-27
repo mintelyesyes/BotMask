@@ -1,104 +1,88 @@
 (function () {
-    const pluginStore = vendetta.plugin.storage;
+    const storage = vendetta.plugin.storage;
+    const VERSION = "0.3.0";
+    const changed = new Map(); // user record -> original bot flag
+    const status = { users: false, chat: false };
     let unpatches = [];
-    const viewCache = new WeakMap();
+    let users = null;
 
     function selectedIds() {
-        return new Set(String(pluginStore.userIds || "").split(/[\s,;]+/).map(id => id.trim()).filter(id => /^\d{17,20}$/.test(id)));
+        return new Set(String(storage.userIds || "").split(/[\s,;]+/).filter(id => /^\d{17,20}$/.test(id)));
     }
 
-    function displayView(source) {
-        if (!source || typeof source !== "object") return source;
-        const cached = viewCache.get(source);
-        if (cached) return cached;
-        const view = Object.create(Object.getPrototypeOf(source));
-        for (const key of Reflect.ownKeys(source)) {
-            if (key === "bot") continue;
-            const descriptor = Object.getOwnPropertyDescriptor(source, key);
-            if (descriptor) Object.defineProperty(view, key, descriptor);
+    // Flag the record itself, so every screen holding it sees a normal user.
+    function unbot(user) {
+        if (user && user.bot && selectedIds().has(user.id)) {
+            changed.set(user, user.bot);
+            user.bot = false;
         }
-        Object.defineProperty(view, "bot", {
-            value: false,
-            writable: true,
-            configurable: true,
-            enumerable: true
-        });
-        viewCache.set(source, view);
-        return view;
+        return user;
     }
 
-    function maybeMask(value, id) {
-        if (!value || typeof id !== "string" || !selectedIds().has(id)) return value;
-        return displayView(value);
+    function restore() {
+        for (const [user, bot] of changed) user.bot = bot;
+        changed.clear();
     }
 
-    function addPatch(store, method, callback) {
-        if (!store || typeof store[method] !== "function") return false;
-        const unpatch = vendetta.patcher.after(method, store, callback);
-        if (typeof unpatch === "function") unpatches.push(unpatch);
-        return typeof unpatch === "function";
+    function refresh() {
+        restore();
+        if (users) for (const id of selectedIds()) unbot(users.getUser(id));
     }
 
-    function stop() {
-        for (const unpatch of unpatches.splice(0)) {
-            try { unpatch(); } catch (error) { vendetta.logger.warn("BotMask: failed to remove patch", error); }
-        }
+    function patch(type, name, target, callback) {
+        if (!target || typeof target[name] !== "function") return false;
+        unpatches.push(vendetta.patcher[type](name, target, callback));
+        return true;
     }
 
-    function SettingsComponent() {
+    function onUnload() {
+        for (const unpatch of unpatches.splice(0)) unpatch();
+        restore();
+    }
+
+    function Settings() {
         const React = vendetta.metro.common.React;
         const RN = vendetta.metro.common.ReactNative;
-        // Local state makes the text box redraw as you type.
-        const [text, setText] = React.useState(String(pluginStore.userIds || ""));
+        const [text, setText] = React.useState(String(storage.userIds || ""));
+        const note = value => React.createElement(RN.Text, { style: { color: "#949ba4", fontSize: 13 } }, value);
         return React.createElement(RN.View, { style: { padding: 16, gap: 10 } },
-            React.createElement(RN.Text, { style: { color: "#b5bac1", fontSize: 14 } },
-                "Enter exact Discord user IDs, separated by commas or new lines. This only changes supported views on this device."),
+            note("Enter user IDs, separated by commas or new lines. Changes are only visible on this device."),
             React.createElement(RN.TextInput, {
                 value: text,
-                onChangeText: value => { setText(value); pluginStore.userIds = value; },
+                onChangeText: value => { setText(value); storage.userIds = value; refresh(); },
                 placeholder: "123456789012345678",
                 placeholderTextColor: "#80848e",
                 multiline: true,
-                autoCapitalize: "none",
                 autoCorrect: false,
-                style: { minHeight: 110, padding: 12, borderRadius: 8, color: "#f2f3f5", backgroundColor: "#1e1f22", textAlignVertical: "top" }
+                style: { minHeight: 110, padding: 12, borderRadius: 8, color: "#f2f3f5", backgroundColor: "#1e1f22" }
             }),
-            React.createElement(RN.Text, { style: { color: "#949ba4", fontSize: 12 } },
-                "Bot status, account records, username history, and what other people see are not changed.")
+            note("Version " + VERSION + " | IDs read: " + selectedIds().size +
+                " | users: " + (status.users ? "OK" : "FAILED") +
+                " | chat: " + (status.chat ? "OK" : "FAILED"))
         );
     }
 
     return {
         onLoad() {
-            const users = vendetta.metro.findByStoreName("UserStore");
-            const profiles = vendetta.metro.findByStoreName("UserProfileStore");
-            let patched = 0;
+            users = vendetta.metro.findByStoreName("UserStore");
+            status.users = patch("after", "getUser", users, (args, user) => { unbot(user); });
 
-            if (addPatch(users, "getUser", ([id], user) => maybeMask(user, id))) patched++;
-            if (addPatch(profiles, "getUserProfile", ([id], profile) => {
-                if (!profile || typeof id !== "string" || !selectedIds().has(id)) return profile;
-                const maskedProfile = maybeMask(profile, id);
-                if (profile.user && typeof profile.user === "object") {
-                    const maskedUser = maybeMask(profile.user, id);
-                    if (maskedUser !== profile.user) return { ...maskedProfile, user: maskedUser };
-                }
-                return maskedProfile;
-            })) patched++;
-
-            // Chat messages build their APP tag separately, when each row is generated.
             const RowManager = vendetta.metro.findByName("RowManager");
-            if (addPatch(RowManager && RowManager.prototype, "generate", ([data], row) => {
-                const id = data && data.message && data.message.author && data.message.author.id;
-                if (row && row.message && typeof id === "string" && selectedIds().has(id)) {
+            const proto = RowManager && RowManager.prototype;
+            status.chat = patch("before", "generate", proto, ([data]) => {
+                unbot(data && data.message && data.message.author);
+            });
+            patch("after", "generate", proto, ([data], row) => {
+                const author = data && data.message && data.message.author;
+                if (row && row.message && author && selectedIds().has(author.id)) {
                     for (const key of ["tagText", "tagType", "tagTextColor", "tagBackgroundColor", "tagVerified"]) delete row.message[key];
                 }
-            })) patched++;
-            else vendetta.logger.warn("BotMask: could not patch chat rows");
+            });
 
-            if (!patched) throw new Error("Could not find Discord user/profile stores. Endcord may have changed.");
-            vendetta.logger.info("BotMask started; display overrides are local only.");
+            if (!status.users && !status.chat) throw new Error("BotMask: nothing could be patched");
+            refresh();
         },
-        onUnload: stop,
-        settings: SettingsComponent
+        onUnload,
+        settings: Settings
     };
 })()
