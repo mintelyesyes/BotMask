@@ -85,6 +85,16 @@
                 return maskedProfile;
             })) patched++;
 
+            // Chat messages build their APP tag separately, when each row is generated.
+            const RowManager = vendetta.metro.findByName("RowManager");
+            if (addPatch(RowManager && RowManager.prototype, "generate", ([data], row) => {
+                const id = data && data.message && data.message.author && data.message.author.id;
+                if (row && row.message && typeof id === "string" && selectedIds().has(id)) {
+                    for (const key of ["tagText", "tagType", "tagTextColor", "tagBackgroundColor", "tagVerified"]) delete row.message[key];
+                }
+            })) patched++;
+            else vendetta.logger.warn("BotMask: could not patch chat rows");
+
             if (!patched) throw new Error("Could not find Discord user/profile stores. Endcord may have changed.");
             vendetta.logger.info("BotMask started; display overrides are local only.");
         },
