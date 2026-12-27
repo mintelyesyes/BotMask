@@ -1,0 +1,11 @@
+{
+  "name": "BotMask",
+  "description": "Locally hides bot labels for selected accounts in supported user and profile views.",
+  "authors": [
+    {
+      "name": "BotMask"
+    }
+  ],
+  "main": "index.js",
+  "hash": "cd55caadcdc44cd9b4e31767206b502931dfd17ce3d8ed0b58a5945cfcdff42f"
+}
