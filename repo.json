@@ -1,0 +1,9 @@
+{
+  "$meta": {
+    "name": "BotMask",
+    "description": "A local-only Endcord plugin for changing bot labels in supported user and profile views."
+  },
+  "endcord.bot-mask": {
+    "version": "0.1.0"
+  }
+}
