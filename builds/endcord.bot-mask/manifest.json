@@ -1,14 +1,20 @@
+
 {
+  "format": 1,
   "id": "endcord.bot-mask",
-  "spec": 3,
+  "name": "BotMask",
+  "description": "Locally changes bot labels for selected accounts in supported views.",
+  "author": "BotMask",
   "version": "0.1.0",
-  "type": "plugin",
-  "main": "index.js",
-  "display": {
-    "name": "BotMask",
-    "description": "Locally changes bot labels for selected accounts in supported user and profile views. This does not change Discord account status or what other people see.",
-    "authors": [
-      { "name": "BotMask" }
-    ]
+  "dependencies": {
+    "revenge.api": {
+      "version": ">=1 <2"
+    },
+    "discord": {
+      "version": "*"
+    }
+  },
+  "dist": {
+    "script": "index.js"
   }
 }
