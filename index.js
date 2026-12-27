@@ -1,4 +1,3 @@
-
 (function () {
     const pluginStore = vendetta.plugin.storage;
     let unpatches = [];
